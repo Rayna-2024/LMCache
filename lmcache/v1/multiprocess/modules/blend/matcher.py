@@ -57,7 +57,8 @@ class BlendTokenRangeMatcher:
     ) -> int:
         """Index a stored sequence's non-overlapping chunks. Thread-safe.
 
-        Already-indexed token hashes are skipped; under ``dedup_content``,
+        Already-indexed token hashes refresh their probe slot without adding
+        a compact ID; under ``dedup_content``,
         already-indexed poly hashes are skipped too (same text behind
         different prefixes is indexed once).
         Reuse removed compact IDs before allocating new rows. A batch that
@@ -82,7 +83,13 @@ class BlendTokenRangeMatcher:
             new_idxs: list[int] = []
             batch_poly: set[int] = set()
             for i in range(n):
-                if token_hashes[i] in self._token_hash_to_compact_id:
+                existing_id = self._token_hash_to_compact_id.get(token_hashes[i])
+                if existing_id is not None:
+                    # Another prefix may have shadowed this content's probe
+                    # slot. A new store of a known source makes that source
+                    # the current candidate again, without allocating an ID.
+                    slot = int(chunk_hashes[i]) & int(self._mask)
+                    self._table_id[slot] = existing_id
                     continue
                 if self._dedup_content:
                     poly_hash = int(chunk_hashes[i])

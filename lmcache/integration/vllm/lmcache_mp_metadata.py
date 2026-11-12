@@ -31,6 +31,7 @@ from lmcache.integration.vllm.utils import (
     extract_request_configs_from_request,
 )
 from lmcache.integration.vllm.vllm_multi_process_adapter import LoadStoreOp
+from lmcache.v1.common.custom_types import CBMatchResult, IPCCacheServerKey
 from lmcache.v1.common.group_view import slice_block_ids_per_group
 from lmcache.v1.common.token_codec import (
     TOKEN_STRIDE,
@@ -663,6 +664,15 @@ class LMCacheMPRequestMetadata:
         return None
 
 
+@dataclass
+class BlendScatterTask:
+    """One ready, fully allocated CacheBlend scatter for a forward step."""
+
+    key: IPCCacheServerKey
+    matches: list[CBMatchResult]
+    block_ids: list[list[int]]
+
+
 class LMCacheMPConnectorMetadata(KVConnectorMetadata):
     def __init__(self):
         super().__init__()
@@ -670,12 +680,13 @@ class LMCacheMPConnectorMetadata(KVConnectorMetadata):
         self.need_flush_before_forward: bool = False
         # Requests whose request_finished returned True since the last step.
         self.delay_free_req_ids: set[str] = set()
+        self.blend_scatter_tasks: list[BlendScatterTask] = []
 
     def add_request_metadata(self, request_metadata: LMCacheMPRequestMetadata):
         self.requests.append(request_metadata)
 
     def __len__(self):
-        return len(self.requests)
+        return len(self.requests) + len(self.blend_scatter_tasks)
 
     # For debugging
     def __str__(self):
