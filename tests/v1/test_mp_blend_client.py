@@ -28,7 +28,10 @@ def _match(start: int, end: int) -> CBMatchResult:
     return CBMatchResult(0, end - start, start, end, b"hit")
 
 
-def test_unified_lookup_polls_until_sparse_result() -> None:
+@pytest.mark.parametrize("include_unfull_chunk,expected_end", [(False, 12), (True, 13)])
+def test_unified_lookup_polls_until_sparse_result(
+    include_unfull_chunk: bool, expected_end: int
+) -> None:
     class Client:
         def __init__(self) -> None:
             self.calls: list[IPCCacheServerKey] = []
@@ -58,11 +61,13 @@ def test_unified_lookup_polls_until_sparse_result() -> None:
     adapter._blend_timeout = 10
     adapter._ensure_heartbeat_started = lambda: None
 
-    assert adapter.maybe_submit_lookup_request("r", pack_token_ids(range(13)))
+    assert adapter.maybe_submit_lookup_request(
+        "r", pack_token_ids(range(13)), include_unfull_chunk=include_unfull_chunk
+    )
     assert adapter.check_lookup_result("r") is None
     assert adapter.check_lookup_result("r") == 4
     key, result = adapter.get_blend_lookup("r")
-    assert key.end == 12
+    assert key.end == expected_end
     assert result.non_prefix_segments[0].cur_st == 8
     assert len(client.calls) == 2
 

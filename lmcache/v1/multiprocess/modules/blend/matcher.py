@@ -81,6 +81,7 @@ class BlendTokenRangeMatcher:
 
         with self._lock:
             new_idxs: list[int] = []
+            refresh_slots: dict[int, int] = {}
             batch_poly: set[int] = set()
             for i in range(n):
                 existing_id = self._token_hash_to_compact_id.get(token_hashes[i])
@@ -89,7 +90,9 @@ class BlendTokenRangeMatcher:
                     # slot. A new store of a known source makes that source
                     # the current candidate again, without allocating an ID.
                     slot = int(chunk_hashes[i]) & int(self._mask)
-                    self._table_id[slot] = existing_id
+                    refresh_slots[slot] = existing_id
+                    if self._dedup_content:
+                        batch_poly.add(int(chunk_hashes[i]))
                     continue
                 if self._dedup_content:
                     poly_hash = int(chunk_hashes[i])
@@ -97,10 +100,7 @@ class BlendTokenRangeMatcher:
                         continue
                     batch_poly.add(poly_hash)
                 new_idxs.append(i)
-            if not new_idxs:
-                return 0
             n_new = len(new_idxs)
-            new_chunk_hashes = chunk_hashes[new_idxs]
 
             base_id = len(self._chunk_token_hash)
             n_used = base_id - len(self._free_compact_ids)
@@ -113,6 +113,11 @@ class BlendTokenRangeMatcher:
                     self._TABLE_SIZE,
                 )
                 return 0
+            for slot, existing_id in refresh_slots.items():
+                self._table_id[slot] = existing_id
+            if not new_idxs:
+                return 0
+            new_chunk_hashes = chunk_hashes[new_idxs]
             if n_used + n_new > int(self._TABLE_SIZE * 0.8):
                 logger.warning(
                     "BlendTokenRangeMatcher nearing capacity: %d/%d "

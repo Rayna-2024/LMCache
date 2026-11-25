@@ -918,13 +918,12 @@ def test_engine_driven_register_sends_num_physical_slots(
 ) -> None:
     """Registration preserves the gathered shape and its replicated token shards."""
     # First Party
-    # First Party
     from lmcache.v1.client import worker_transfer
     from lmcache.v1.client.worker_transfer import EngineDrivenTransferContext
     from lmcache.v1.common.custom_types import (
         RegisterEngineDrivenContextPayload,
     )
-    from lmcache.v1.multiprocess.group_view import EngineGroupInfo
+    from lmcache.v1.common.group_view import EngineGroupInfo
 
     monkeypatch.setattr(
         worker_transfer,
@@ -3072,7 +3071,7 @@ def test_engine_driven_registration_canonicalizes_replicated_lookup(
     """MLA lookup must ask for one object per token shard, not all TP ranks."""
     # First Party
     from lmcache.v1.distributed.api import ipc_key_to_object_keys
-    from lmcache.v1.multiprocess.custom_types import GroupLayout
+    from lmcache.v1.common.custom_types import GroupLayout
 
     module, _, _, ctx = server_module_factory(chunk_size=16)
     payload = _default_register_payload()
@@ -3081,7 +3080,7 @@ def test_engine_driven_registration_canonicalizes_replicated_lookup(
     payload.group_tp_replicas = (16,)
     payload.group_dcp_shards = (shards,)
     if grouped:
-        payload.group_layouts = [GroupLayout(2, 16, "float32", 4)]
+        payload.group_layouts = [GroupLayout(2, 16, "float32", 4, payload.num_physical_slots)]
     module.register_kv_cache_engine_driven_context(payload)
     desc = ctx.layout_desc_registry.find_shard_replication_desc("m", 16)
     key = replace(_default_key(), world_size=16, worker_id=None)
