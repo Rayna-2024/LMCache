@@ -103,6 +103,7 @@ def test_selective_load_completion_orders_tail_or_aborts(
     connector.worker_adapter = SimpleNamespace(
         req_client=client, worker_id=0, instance_id=1
     )
+    connector._delay_free_req_ids = set()
     connector._blend_rpc_timeout = 1
     connector._blend_rope_registered = True
     connector._blend_scatter_succeeded = set()
@@ -138,3 +139,22 @@ def test_selective_load_completion_orders_tail_or_aborts(
     else:
         connector.start_load_kv(SimpleNamespace())
         assert calls == ["import", "wait", ("complete", load_result)]
+
+
+def test_selective_worker_reports_delayed_free_after_store_only_step() -> None:
+    from lmcache.integration.vllm.mp_blend_client import LMCacheMPSelectiveConnector
+
+    connector = object.__new__(LMCacheMPSelectiveConnector)
+    connector._can_store = True
+    connector.lazy_offload = False
+    connector._delay_free_req_ids = set()
+    connector.worker_adapter = SimpleNamespace(get_finished=lambda ids: (ids, set()))
+    metadata = LMCacheMPConnectorMetadata()
+    metadata.delay_free_req_ids = {"saved"}
+    connector.bind_connector_metadata(metadata)
+    connector.start_load_kv(SimpleNamespace())
+
+    finished, _ = connector.get_finished({"saved", "already_freed"})
+    assert finished == {"saved"}
+    finished, _ = connector.get_finished({"saved"})
+    assert not finished

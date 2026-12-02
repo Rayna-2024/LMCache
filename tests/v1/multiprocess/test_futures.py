@@ -784,6 +784,27 @@ def test_device_future_delegates_to_backend(monkeypatch):
     assert any(c[0] == "sync" for c in calls)
 
 
+def test_result_after_device_completion_poll_does_not_resynchronize():
+    from unittest.mock import Mock
+
+    from lmcache.v1.transport.futures import DeviceMessagingFuture
+
+    backend = Mock()
+    backend.query_event.side_effect = [False, True]
+    backend.synchronize_event.side_effect = AssertionError("event already completed")
+    raw = MessagingFuture()
+    future = DeviceMessagingFuture(raw, device="npu:0", event_backend=backend)
+
+    assert not future.query()
+    raw.set_result((b"handle", 7))
+    assert not future.query()
+    assert future.query()
+    assert future.result(timeout=0) == 7
+    assert future.query()
+    assert backend.query_event.call_count == 2
+    backend.synchronize_event.assert_not_called()
+
+
 def test_device_future_wait_on_stream_does_not_synchronize(monkeypatch):
     """Stream ordering imports the event without blocking the host."""
     # First Party

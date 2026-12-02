@@ -278,6 +278,7 @@ class DeviceMessagingFuture(MessagingFuture[T]):
         self.event_: Any | None = None
         self.result_: T | None = None
         self._raw_response_processed = False
+        self._completion_observed = False
         self.device_ = device if device is not None else torch_dev.current_device()
         if event_backend is None:
             event_backend = get_event_ipc_backend(self.device_)
@@ -370,20 +371,17 @@ class DeviceMessagingFuture(MessagingFuture[T]):
         Notes:
             This function does not support waiting for a specific time.
         """
-        if self._raw_response_processed:
-            if self.event_ is not None:
-                self._event_backend.synchronize_event(self.event_, self.device_)
+        if self._completion_observed:
             return True
 
-        flag = self.raw_future_.wait(timeout)
-        if not flag:
-            return False
-
-        self._on_raw_future_complete()
+        if not self._raw_response_processed:
+            if not self.raw_future_.wait(timeout):
+                return False
+            self._on_raw_future_complete()
 
         if self.event_ is not None:
             self._event_backend.synchronize_event(self.event_, self.device_)
-
+        self._completion_observed = True
         return True
 
     def result(self, timeout: Optional[float] = None) -> T:
@@ -418,18 +416,20 @@ class DeviceMessagingFuture(MessagingFuture[T]):
         Returns:
             bool: True if the future is done, False otherwise.
         """
-        if self._raw_response_processed:
-            if self.event_ is None:
-                return True
-            return self._event_backend.query_event(self.event_)
+        if self._completion_observed:
+            return True
 
-        if self.raw_future_.query():
+        if not self._raw_response_processed:
+            if not self.raw_future_.query():
+                return False
             self._on_raw_future_complete()
-            if self.event_ is None:
-                return True
-            return self._event_backend.query_event(self.event_)
 
-        return False
+        if self.event_ is not None and not self._event_backend.query_event(self.event_):
+            return False
+        # A future owns one completion event. A successful device query is
+        # terminal, so result() need not host-synchronize the same IPC event.
+        self._completion_observed = True
+        return True
 
     def set_result(self, result: T) -> None:
         raise NotImplementedError(

@@ -277,6 +277,9 @@ class LMCacheMPSelectiveConnector(LMCacheMPConnector):
         metadata = self._get_connector_metadata()
         if not isinstance(metadata, LMCacheMPConnectorMetadata):
             raise TypeError("expected MP connector metadata")
+        # Selective loads bypass the base start_load_kv, but get_finished
+        # still needs the scheduler's delayed-free IDs on store-only steps.
+        self._delay_free_req_ids.update(metadata.delay_free_req_ids)
         if not metadata.blend_scatter_tasks:
             return
         device = torch.device("npu", torch_dev.current_device())
